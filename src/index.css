@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .neon-cross {
+    position: relative;
+    width: 24px;
+    height: 24px;
+  }
+
+  .neon-cross::before,
+  .neon-cross::after {
+    content: '';
+    position: absolute;
+    background-color: #ff0044;
+    box-shadow: 0 0 10px #ff0044, 0 0 20px #ff0044, 0 0 30px #ff0044;
+    border-radius: 2px;
+  }
+
+  .neon-cross::before {
+    top: 0;
+    left: 10px;
+    width: 4px;
+    height: 24px;
+  }
+
+  .neon-cross::after {
+    top: 10px;
+    left: 0;
+    width: 24px;
+    height: 4px;
+  }
+
+  /* Pulse animation for active stimulus target */
+  @keyframes activePulse {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.85;
+      transform: scale(1.05);
+    }
+  }
+
+  .pulse-blue {
+    animation: activePulse 1.2s infinite ease-in-out;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
