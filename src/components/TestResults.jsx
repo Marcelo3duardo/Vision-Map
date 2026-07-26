@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Save, RotateCcw, CheckCircle2, AlertTriangle, Eye, Calendar, User, Download, History, Sparkles, Image as ImageIcon, Trash2, Check, X } from 'lucide-react';
+import { Save, RotateCcw, CheckCircle2, AlertTriangle, Eye, Calendar, User, Download, History, Sparkles, Image as ImageIcon, Trash2, Check, X, ShieldAlert } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { deleteTestResult } from '../utils/storage';
 
@@ -23,7 +23,11 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
     gridSize = 10,
     primaryGrid = [],
     refinementQueue = [],
-    refinementPasses = 1
+    refinementPasses = 1,
+    blindSpotTrapsTotal = 0,
+    blindSpotLosses = 0,
+    fixationAlert = false,
+    calibration = null
   } = testData;
 
   // Download Report as PNG Image
@@ -76,7 +80,7 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <span className="bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold px-3 py-1 rounded-full">
-                Relatório Final de Campimetria
+                Laudo Final de Campimetria Fisiológica
               </span>
               <span className="text-slate-500">•</span>
               <span className="text-xs text-slate-400 flex items-center gap-1">
@@ -100,6 +104,12 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
               <span className="text-xs text-slate-400">
                 {refinementPasses} Ciclo(s) de Ajuste Fino
               </span>
+              {calibration && (
+                <>
+                  <span className="text-slate-600">|</span>
+                  <span className="text-xs text-blue-300 font-mono">Calibrado $12 \times 12\text{ cm}$</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -136,6 +146,26 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
             )}
           </div>
         </div>
+
+        {/* FIXATION LOSS ALERT BANNER (BLIND SPOT TRAP RESULT) */}
+        {fixationAlert ? (
+          <div className="bg-rose-950/90 border border-rose-600 rounded-2xl p-5 text-rose-200 text-xs space-y-2 animate-fadeIn">
+            <div className="font-bold text-sm text-white flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+              Atenção: Possível Movimentação do Olhar Identificada durante o Teste
+            </div>
+            <p className="leading-relaxed">
+              O sistema projetou estímulos de controle na região do seu <strong>Ponto Cego Fisiológico (Mancha de Mariotte)</strong>. Você respondeu "Viso / NÍTIDO" em {blindSpotLosses} ocasião(ões) no ponto cego ({blindSpotLosses}/{blindSpotTrapsTotal} armadilhas). Isso indica que seus olhos se moveram do ponto de fixação central durante o exame.
+            </p>
+          </div>
+        ) : (
+          <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-2xl p-4 text-emerald-300 text-xs flex items-center gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div>
+              <strong className="text-white">Fixação do Olhar Validada:</strong> Excelente estabilidade do olhar mantida na cruz central durante todo o exame ({blindSpotLosses}/{blindSpotTrapsTotal} perdas no ponto cego).
+            </div>
+          </div>
+        )}
 
         {/* METRICS OVERVIEW GRID: 3 STATES (VERDE, AMARELO, VERMELHO) */}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -231,7 +261,7 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
                   );
                 })}
 
-                {/* RENDER ALL COMPLETED REFINEMENT SUB-QUADRANTS (OVERLAYED ACCURATELY) */}
+                {/* RENDER ALL COMPLETED REFINEMENT SUB-QUADRANTS */}
                 {refinementQueue.map((item) => {
                   if (item.status === 'untested') return null;
                   const isSeen = item.status === 'seen';

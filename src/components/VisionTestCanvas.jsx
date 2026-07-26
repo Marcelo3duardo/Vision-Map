@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Pause, Play, X, Eye, Volume2, VolumeX, ArrowLeft, ArrowDown, ArrowRight, Sliders, CheckCircle2 } from 'lucide-react';
+import { Pause, Play, X, Eye, Volume2, VolumeX, ArrowLeft, ArrowDown, ArrowRight, Sliders, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import RefinementModal from './RefinementModal';
 
 // Audio tone synthesizer using Web Audio API
@@ -27,8 +27,64 @@ const playTone = (type = 'seen', duration = 0.08, enabled = true) => {
   }
 };
 
-export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
+// Helper: Identify physiological zone (Zone 1 Foveal, Zone 2 Parafoveal, Zone 3 Peripheral)
+const getCellZoneInfo = (row, col, gridSize) => {
+  const midMin = Math.floor(gridSize / 2) - 1;
+  const midMax = Math.floor(gridSize / 2);
+
+  // Zone 1: Foveal (0°-3°) - Center 4 cells
+  if ((row === midMin || row === midMax) && (col === midMin || col === midMax)) {
+    return {
+      zone: 1,
+      name: 'Zona 1 - Foveal / Foco Nítido (0°-3°)',
+      bgClass: 'bg-neutral-900/20 border-slate-400/40',
+      tooltip: 'Área de nitidez máxima. Você deve ver o marcador com foco total sem mover os olhos.'
+    };
+  }
+
+  // Zone 2: Parafoveal (3°-6°) - Ring around center
+  const distFromCenter = Math.max(Math.abs(row - (gridSize - 1) / 2), Math.abs(col - (gridSize - 1) / 2));
+  if (distFromCenter <= 2.2) {
+    return {
+      zone: 2,
+      name: 'Zona 2 - Parafoveal / Transição (3°-6°)',
+      bgClass: 'bg-neutral-900/10 border-slate-300/20',
+      tooltip: 'Visão de transição. Cores e formas devem ser claras, mas o foco diminui naturalmente.'
+    };
+  }
+
+  // Zone 3: Peripheral (6°-12°+) - Outer edges
+  return {
+    zone: 3,
+    name: 'Zona 3 - Visão Periférica (6°-12°+)',
+    bgClass: 'bg-neutral-900/5 border-slate-200/10',
+    tooltip: 'Visão periférica. É normal ver o ponto borrado. Responda apenas se detecta a presença e cor do ponto.'
+  };
+};
+
+// Helper: Identify Mariotte's Blind Spot Trap Cell
+const isBlindSpotTrapCell = (row, col, gridSize, eye) => {
+  const midRow1 = Math.floor(gridSize / 2) - 1;
+  const midRow2 = Math.floor(gridSize / 2);
+  const isRowMid = (row === midRow1 || row === midRow2);
+
+  if (eye === 'OD') {
+    // Blind spot for OD is ~12°-15° to the RIGHT of fixation (col ~ 75-80%)
+    const targetCol1 = Math.floor(gridSize * 0.75);
+    const targetCol2 = Math.floor(gridSize * 0.75) + 1;
+    return isRowMid && (col === targetCol1 || col === targetCol2);
+  } else {
+    // Blind spot for OE is ~12°-15° to the LEFT of fixation (col ~ 20-25%)
+    const targetCol1 = Math.floor(gridSize * 0.25) - 1;
+    const targetCol2 = Math.floor(gridSize * 0.25);
+    return isRowMid && (col === targetCol1 || col === targetCol2);
+  }
+};
+
+export default function VisionTestCanvas({ patient, showFocusGuide = true, onCancel, onComplete }) {
   const gridSize = patient.gridSize || 10;
+  const eye = patient.eye || 'OD';
+  const calibration = patient.calibration || null;
   
   // Phase state: 'stage1' (Primary scan), 'stage2' (Fine refinement Pass 1), 'stageN' (Refinement Pass 2, 3, 4...)
   const [phase, setPhase] = useState('stage1');
@@ -37,6 +93,10 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
   const [showRefinementModal, setShowRefinementModal] = useState(false);
   const [showStage2Announcement, setShowStage2Announcement] = useState(false);
   const [refinementPass, setRefinementPass] = useState(1);
+
+  // FIXATION LOSS / BLIND SPOT TRAP METRICS
+  const [blindSpotTrapsTotal, setBlindSpotTrapsTotal] = useState(0);
+  const [blindSpotLosses, setBlindSpotLosses] = useState(0);
 
   // STAGE 1 Grid State: N x N array of cells
   const [primaryGrid, setPrimaryGrid] = useState(() => {
@@ -47,7 +107,8 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
           id: `p_${r}_${c}`,
           row: r,
           col: c,
-          status: 'untested'
+          status: 'untested',
+          isBlindSpotTrap: isBlindSpotTrapCell(r, c, gridSize, eye)
         });
       }
     }
@@ -57,7 +118,6 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
   const [currentPrimaryIndex, setCurrentPrimaryIndex] = useState(0);
 
   // REFINEMENT QUEUE & COMPLETED SUB-CELLS FOR LIVE UPDATE
-  // Item structure: { id, parentRow, parentCol, subRow, subCol, scale, status }
   const [refinementQueue, setRefinementQueue] = useState([]);
   const [completedSubCells, setCompletedSubCells] = useState([]);
   const [currentRefinementIndex, setCurrentRefinementIndex] = useState(0);
@@ -75,12 +135,16 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
     const blurryPercentage = Math.round((blurryPrimary / totalPrimary) * 100);
     const unseenPercentage = 100 - (seenPercentage + blurryPercentage);
 
+    // Fixation alert if user responded "seen" (Nítido) in blind spot trap >= 2 times
+    const fixationAlert = blindSpotLosses >= 2;
+
     const testData = {
       id: Date.now().toString(),
       date: new Date().toLocaleString('pt-BR'),
       patientName: patient.name,
       eye: patient.eye,
       gridSize,
+      calibration,
       totalCells: totalPrimary,
       seenCells: seenPrimary,
       blurryCells: blurryPrimary,
@@ -89,12 +153,15 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
       blurryPercentage,
       unseenPercentage,
       refinementPasses: refinementPass,
+      blindSpotTrapsTotal,
+      blindSpotLosses,
+      fixationAlert,
       primaryGrid,
       refinementQueue: completedSubCells
     };
 
     onComplete(testData);
-  }, [primaryGrid, patient, gridSize, refinementPass, completedSubCells, onComplete]);
+  }, [primaryGrid, patient, gridSize, calibration, refinementPass, completedSubCells, blindSpotTrapsTotal, blindSpotLosses, onComplete]);
 
   // STAGE 2: Refinement Pass 1 (Blue square scale = 50% of cell = 0.5)
   const initStage2 = useCallback((currentGrid) => {
@@ -133,10 +200,9 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
   // STAGE N: Refinement Pass N (Blue square scale = (0.5)^N)
   const initStageN = useCallback(() => {
     const nextPass = refinementPass + 1;
-    const nextScale = Math.pow(0.5, nextPass); // Pass 2 -> 0.25 (25%), Pass 3 -> 0.125 (12.5%), etc.
+    const nextScale = Math.pow(0.5, nextPass);
     const step = nextScale;
 
-    // Filter sub-items from previous pass that were marked 'unseen' or 'blurry'
     const affectedItems = refinementQueue.filter(item => item.status === 'unseen' || item.status === 'blurry');
 
     if (affectedItems.length === 0) {
@@ -180,6 +246,17 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
     playTone(statusType, 0.08, soundEnabled);
 
     if (phase === 'stage1') {
+      const currentCell = primaryGrid[currentPrimaryIndex];
+
+      // Track Blind Spot Fixation Traps
+      if (currentCell?.isBlindSpotTrap) {
+        setBlindSpotTrapsTotal(prev => prev + 1);
+        if (statusType === 'seen') {
+          // False positive: user saw the stimulus inside Mariotte's blind spot -> fixation loss!
+          setBlindSpotLosses(prev => prev + 1);
+        }
+      }
+
       setPrimaryGrid(prev => {
         const updated = [...prev];
         if (updated[currentPrimaryIndex]) {
@@ -206,12 +283,10 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
         const currentItem = refinementQueue[currentRefinementIndex];
         const updatedItem = { ...currentItem, status: statusType };
 
-        // Update refinement queue
         const updatedQueue = [...refinementQueue];
         updatedQueue[currentRefinementIndex] = updatedItem;
         setRefinementQueue(updatedQueue);
 
-        // LIVE UPDATE: Record answered sub-cell
         setCompletedSubCells(prev => {
           const filtered = prev.filter(c => c.id !== updatedItem.id);
           return [...filtered, updatedItem];
@@ -221,12 +296,11 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
         if (nextRefIndex < refinementQueue.length) {
           setCurrentRefinementIndex(nextRefIndex);
         } else {
-          // Refinement pass finished! Prompt user to refine further or finish
           setShowRefinementModal(true);
         }
       }
     }
-  }, [isPaused, showRefinementModal, showStage2Announcement, soundEnabled, phase, currentPrimaryIndex, primaryGrid.length, initStage2, refinementQueue, currentRefinementIndex]);
+  }, [isPaused, showRefinementModal, showStage2Announcement, soundEnabled, phase, currentPrimaryIndex, primaryGrid, initStage2, refinementQueue, currentRefinementIndex]);
 
   // Keyboard Event Listener
   useEffect(() => {
@@ -263,7 +337,6 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
   const activePrimaryCell = phase === 'stage1' ? primaryGrid[currentPrimaryIndex] : null;
   const activeRefinementCell = (phase === 'stage2' || phase === 'stageN') ? refinementQueue[currentRefinementIndex] : null;
 
-  // Active target square scale percentage for display
   const currentScalePct = phase === 'stage1' ? 100 : Math.round(100 * Math.pow(0.5, refinementPass));
 
   return (
@@ -285,7 +358,7 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
                 {refinementPass === 1 ? 'Iniciando a Segunda Fase!' : `Iniciando a Fase ${1 + refinementPass}!`}
               </h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                O <strong className="text-blue-400">marcador azul reduziu para {currentScalePct}% do tamanho</strong> (com borda de precisão, halo amarelo 60% e ponto roxo central) para contornar e refinar detalhadamente as áreas marcadas em <strong className="text-amber-400">Amarelo (Embaçado)</strong> e <strong className="text-rose-400">Vermelho (Não Visto)</strong>.
+                O <strong className="text-blue-400">marcador azul reduziu para {currentScalePct}% do tamanho</strong> para contornar e refinar detalhadamente as áreas marcadas em <strong className="text-amber-400">Amarelo (Embaçado)</strong> e <strong className="text-rose-400">Vermelho (Não Visto)</strong>.
               </p>
             </div>
 
@@ -318,7 +391,7 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
           <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs">
             <Eye className="w-4 h-4 text-blue-400" />
             <span className="text-slate-400">Olho:</span>
-            <strong className="text-white uppercase">{patient.eye === 'OD' ? 'Direito (OD)' : 'Esquerdo (OE)'}</strong>
+            <strong className="text-white uppercase">{eye === 'OD' ? 'Direito (OD)' : 'Esquerdo (OE)'}</strong>
           </div>
 
           <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs">
@@ -329,6 +402,13 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
                 : `Fase ${1 + refinementPass} - Ajuste Fino (${currentScalePct}% do tamanho)`}
             </strong>
           </div>
+
+          {/* Calibrated 12x12 cm indicator badge */}
+          {calibration && (
+            <div className="hidden lg:flex items-center gap-1.5 bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs px-2.5 py-1 rounded-lg font-mono">
+              <span>Grade $12 \times 12\text{ cm}$</span>
+            </div>
+          )}
         </div>
 
         {/* Progress bar */}
@@ -399,10 +479,16 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
           <div className="neon-cross" />
         </div>
 
-        {/* GRID MAP AREA */}
-        <div className="w-full max-w-2xl aspect-square border-2 border-slate-200/60 rounded-xl relative shadow-inner bg-white overflow-hidden">
+        {/* GRID MAP AREA (CALIBRATED OR RESPONSIVE) */}
+        <div 
+          className="w-full max-w-2xl aspect-square border-2 border-slate-200/60 rounded-xl relative shadow-inner bg-white overflow-hidden"
+          style={calibration ? {
+            width: `${calibration.grid12cmPx}px`,
+            maxWidth: '100%'
+          } : {}}
+        >
 
-          {/* Render Primary Grid Base Layer */}
+          {/* Render Primary Grid Base Layer with Grayscale Focus Guide Overlay */}
           <div 
             className="grid h-full w-full relative"
             style={{
@@ -415,23 +501,29 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
               const isBlurry = cell.status === 'blurry';
               const isUnseen = cell.status === 'unseen';
 
+              // Grayscale Focus Zone info
+              const zoneInfo = getCellZoneInfo(cell.row, cell.col, gridSize);
+
               return (
                 <div
                   key={cell.id}
-                  className={`border border-slate-100/40 transition-colors ${
+                  title={showFocusGuide ? zoneInfo.name : ''}
+                  className={`border transition-colors relative group ${
                     isSeen
-                      ? 'bg-emerald-500/80'
+                      ? 'bg-emerald-500/80 border-slate-100/40'
                       : isBlurry
-                      ? 'bg-amber-400/90'
+                      ? 'bg-amber-400/90 border-slate-100/40'
                       : isUnseen
-                      ? 'bg-rose-500/80'
-                      : 'bg-transparent'
+                      ? 'bg-rose-500/80 border-slate-100/40'
+                      : showFocusGuide
+                      ? `${zoneInfo.bgClass}`
+                      : 'bg-transparent border-slate-100/40'
                   }`}
                 />
               );
             })}
 
-            {/* LIVE RENDER OF COMPLETED REFINEMENT SUB-CELLS (ON TOP OF PRIMARY BASE) */}
+            {/* LIVE RENDER OF COMPLETED REFINEMENT SUB-CELLS */}
             {completedSubCells.map(item => {
               if (item.status === 'untested') return null;
               const isSeen = item.status === 'seen';
@@ -457,7 +549,7 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
               );
             })}
 
-            {/* ACTIVE MARCADOR AZUL + HALO AMARELO 60% + PONTO ROXO CENTRAL (STAGE 1) */}
+            {/* ACTIVE STIMULUS TARGET (MOLDURA AZUL + HALO AMARELO 60% + PONTO ROXO CENTRAL - STAGE 1) */}
             {phase === 'stage1' && activePrimaryCell && !isPaused && (
               <div
                 className="absolute border-2 border-blue-500 bg-blue-500/10 rounded-sm shadow-blueGlow z-20 flex items-center justify-center transition-all duration-75 p-0.5"
@@ -475,7 +567,7 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
               </div>
             )}
 
-            {/* ACTIVE MARCADOR AZUL + HALO AMARELO 60% + PONTO ROXO CENTRAL (REFINEMENT PASSES STAGE 2, STAGE N) */}
+            {/* ACTIVE STIMULUS TARGET FOR REFINEMENT PASSES (STAGE 2, STAGE N) */}
             {(phase === 'stage2' || phase === 'stageN') && activeRefinementCell && !isPaused && (
               <div
                 className="absolute border-2 border-blue-500 bg-blue-500/10 rounded-sm shadow-blueGlow z-30 flex items-center justify-center transition-all duration-75 p-0.5"
@@ -506,17 +598,17 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
             <span className="flex items-center gap-1.5">
               <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">M</kbd>
               <kbd className="bg-slate-800 text-emerald-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">←</kbd>
-              <span>= Visto (Verde)</span>
+              <span>= Visto / Nítido (Clareza)</span>
             </span>
             <span className="flex items-center gap-1.5">
               <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">K</kbd>
               <kbd className="bg-slate-800 text-amber-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">↓</kbd>
-              <span>= Embaçado (Amarelo)</span>
+              <span>= Embaçado / Distorcido (Turvo)</span>
             </span>
             <span className="flex items-center gap-1.5">
               <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">O</kbd>
               <kbd className="bg-slate-800 text-rose-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">→</kbd>
-              <span>= Não visto (Vermelho)</span>
+              <span>= Não Visto (Invisível)</span>
             </span>
           </div>
 
@@ -531,7 +623,7 @@ export default function VisionTestCanvas({ patient, onCancel, onComplete }) {
               <ArrowLeft className="w-4 h-4 stroke-[3]" />
               <div className="text-left">
                 <div className="text-[10px] uppercase font-extrabold tracking-wide">M / ←</div>
-                <div className="text-xs font-semibold">VISO (Verde)</div>
+                <div className="text-xs font-semibold">NÍTIDO (Verde)</div>
               </div>
             </button>
 

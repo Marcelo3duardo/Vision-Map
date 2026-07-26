@@ -11,6 +11,7 @@ export default function App() {
   const [currentPatient, setCurrentPatient] = useState(null);
   const [activeTestResult, setActiveTestResult] = useState(null);
   const [historyVersion, setHistoryVersion] = useState(0);
+  const [showFocusGuide, setShowFocusGuide] = useState(true); // Grayscale focus guide toggle
 
   const refreshHistory = () => {
     setHistoryVersion(prev => prev + 1);
@@ -45,6 +46,8 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           currentPatient={currentPatient}
+          showFocusGuide={showFocusGuide}
+          setShowFocusGuide={setShowFocusGuide}
         />
       )}
 
@@ -58,6 +61,7 @@ export default function App() {
         {activeTab === 'test' && currentPatient && (
           <VisionTestCanvas
             patient={currentPatient}
+            showFocusGuide={showFocusGuide}
             onCancel={() => setActiveTab('new')}
             onComplete={handleCompleteTest}
           />

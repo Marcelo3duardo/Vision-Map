@@ -1,8 +1,8 @@
 import React from 'react';
-import { Eye, History, PlusCircle } from 'lucide-react';
+import { Eye, History, PlusCircle, Layers, CheckSquare, Square } from 'lucide-react';
 import { getHistory } from '../utils/storage';
 
-export default function Header({ activeTab, setActiveTab, currentPatient }) {
+export default function Header({ activeTab, setActiveTab, currentPatient, showFocusGuide, setShowFocusGuide }) {
   const historyCount = getHistory().length;
 
   return (
@@ -29,15 +29,36 @@ export default function Header({ activeTab, setActiveTab, currentPatient }) {
           </div>
         </div>
 
-        {/* Current Active Patient Badge (if active) */}
-        {currentPatient?.name && activeTab === 'test' && (
-          <div className="hidden md:flex items-center gap-3 bg-slate-900 border border-slate-800 rounded-full px-4 py-1.5 text-xs text-slate-300">
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span>Paciente: <strong className="text-white font-semibold">{currentPatient.name}</strong></span>
-            <span className="text-slate-600">•</span>
-            <span className="text-blue-400 font-semibold uppercase">Olho {currentPatient.eye === 'OD' ? 'Direito (OD)' : 'Esquerdo (OE)'}</span>
-          </div>
-        )}
+        {/* Current Active Patient Badge & Focus Guide Toggle */}
+        <div className="flex items-center gap-3">
+          {currentPatient?.name && activeTab === 'test' && (
+            <div className="hidden md:flex items-center gap-3 bg-slate-900 border border-slate-800 rounded-full px-4 py-1.5 text-xs text-slate-300">
+              <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
+              <span>Paciente: <strong className="text-white font-semibold">{currentPatient.name}</strong></span>
+              <span className="text-slate-600">•</span>
+              <span className="text-blue-400 font-semibold uppercase">Olho {currentPatient.eye === 'OD' ? 'Direito (OD)' : 'Esquerdo (OE)'}</span>
+            </div>
+          )}
+
+          {/* TOGGLE: GUIA DE FOCO FISIOLÓGICO (ESCALA DE CINZA) */}
+          <button
+            type="button"
+            onClick={() => setShowFocusGuide && setShowFocusGuide(!showFocusGuide)}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              showFocusGuide
+                ? 'bg-slate-800 border-slate-600 text-slate-100 shadow-md ring-1 ring-slate-500'
+                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+            title="Exibir/Ocultar a divisão de zonas fisiológicas (Foveal, Parafoveal, Periférico) em escala de cinza"
+          >
+            {showFocusGuide ? (
+              <CheckSquare className="w-4 h-4 text-slate-200" />
+            ) : (
+              <Square className="w-4 h-4 text-slate-500" />
+            )}
+            <span className="hidden sm:inline">Guia de Foco Fisiológico</span>
+          </button>
+        </div>
 
         {/* Navigation buttons */}
         <nav className="flex items-center gap-2">
