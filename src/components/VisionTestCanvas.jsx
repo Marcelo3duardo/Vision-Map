@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Pause, Play, X, Eye, Volume2, VolumeX, ArrowLeft, ArrowDown, ArrowRight, Sliders, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
+import { Pause, Play, X, Eye, Volume2, VolumeX, ArrowLeft, ArrowDown, ArrowRight, Sliders, CheckCircle2, Info, AlertTriangle, Compass } from 'lucide-react';
 import RefinementModal from './RefinementModal';
 
 // Audio tone synthesizer using Web Audio API
@@ -37,6 +37,8 @@ const getCellZoneInfo = (row, col, gridSize) => {
     return {
       zone: 1,
       name: 'Zona 1 - Foveal / Foco Nítido (0°-3°)',
+      shortName: 'Zona 1 (Foveal)',
+      weight: 1.5,
       bgClass: 'bg-neutral-900/20 border-slate-400/40',
       tooltip: 'Área de nitidez máxima. Você deve ver o marcador com foco total sem mover os olhos.'
     };
@@ -48,6 +50,8 @@ const getCellZoneInfo = (row, col, gridSize) => {
     return {
       zone: 2,
       name: 'Zona 2 - Parafoveal / Transição (3°-6°)',
+      shortName: 'Zona 2 (Parafoveal)',
+      weight: 1.0,
       bgClass: 'bg-neutral-900/10 border-slate-300/20',
       tooltip: 'Visão de transição. Cores e formas devem ser claras, mas o foco diminui naturalmente.'
     };
@@ -57,6 +61,8 @@ const getCellZoneInfo = (row, col, gridSize) => {
   return {
     zone: 3,
     name: 'Zona 3 - Visão Periférica (6°-12°+)',
+    shortName: 'Zona 3 (Periférica)',
+    weight: 0.8,
     bgClass: 'bg-neutral-900/5 border-slate-200/10',
     tooltip: 'Visão periférica. É normal ver o ponto borrado. Responda apenas se detecta a presença e cor do ponto.'
   };
@@ -69,12 +75,10 @@ const isBlindSpotTrapCell = (row, col, gridSize, eye) => {
   const isRowMid = (row === midRow1 || row === midRow2);
 
   if (eye === 'OD') {
-    // Blind spot for OD is ~12°-15° to the RIGHT of fixation (col ~ 75-80%)
     const targetCol1 = Math.floor(gridSize * 0.75);
     const targetCol2 = Math.floor(gridSize * 0.75) + 1;
     return isRowMid && (col === targetCol1 || col === targetCol2);
   } else {
-    // Blind spot for OE is ~12°-15° to the LEFT of fixation (col ~ 20-25%)
     const targetCol1 = Math.floor(gridSize * 0.25) - 1;
     const targetCol2 = Math.floor(gridSize * 0.25);
     return isRowMid && (col === targetCol1 || col === targetCol2);
@@ -124,18 +128,66 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
 
   const containerRef = useRef(null);
 
-  // Finalize test and calculate metrics
+  // Finalize test and calculate physiological VFI metrics
   const finishTestNow = useCallback(() => {
     const totalPrimary = primaryGrid.length;
     const seenPrimary = primaryGrid.filter(c => c.status === 'seen').length;
     const blurryPrimary = primaryGrid.filter(c => c.status === 'blurry').length;
     const unseenPrimary = primaryGrid.filter(c => c.status === 'unseen').length;
 
+    // ZONE-WEIGHTED VFI (VISUAL FIELD INDEX) CALCULATOR
+    let totalWeightSum = 0;
+    let weightedScoreSum = 0;
+
+    let z1WeightSum = 0, z1ScoreSum = 0, z1Count = 0;
+    let z2WeightSum = 0, z2ScoreSum = 0, z2Count = 0;
+    let z3WeightSum = 0, z3ScoreSum = 0, z3Count = 0;
+
+    primaryGrid.forEach(cell => {
+      const zoneInfo = getCellZoneInfo(cell.row, cell.col, gridSize);
+      const w = zoneInfo.weight;
+
+      // Determine score multiplier based on zone & response
+      let scoreMultiplier = 0;
+      if (cell.status === 'seen') {
+        scoreMultiplier = 1.0;
+      } else if (cell.status === 'blurry') {
+        // Blurry in Zone 3 (peripheral) is 90% normal biological limitation!
+        // Blurry in Zone 1 (foveal) is 50% relative macular deficit
+        scoreMultiplier = zoneInfo.zone === 3 ? 0.9 : zoneInfo.zone === 2 ? 0.75 : 0.5;
+      } else {
+        scoreMultiplier = 0.0; // unseen (scotoma)
+      }
+
+      const pointScore = scoreMultiplier * w;
+      totalWeightSum += w;
+      weightedScoreSum += pointScore;
+
+      if (zoneInfo.zone === 1) {
+        z1Count++;
+        z1WeightSum += w;
+        z1ScoreSum += pointScore;
+      } else if (zoneInfo.zone === 2) {
+        z2Count++;
+        z2WeightSum += w;
+        z2ScoreSum += pointScore;
+      } else {
+        z3Count++;
+        z3WeightSum += w;
+        z3ScoreSum += pointScore;
+      }
+    });
+
+    // Weighted VFI Score %
+    const vfiScore = Math.round((weightedScoreSum / Math.max(0.1, totalWeightSum)) * 100);
+    const z1Preserved = Math.round((z1ScoreSum / Math.max(0.1, z1WeightSum)) * 100);
+    const z2Preserved = Math.round((z2ScoreSum / Math.max(0.1, z2WeightSum)) * 100);
+    const z3Preserved = Math.round((z3ScoreSum / Math.max(0.1, z3WeightSum)) * 100);
+
     const seenPercentage = Math.round((seenPrimary / totalPrimary) * 100);
     const blurryPercentage = Math.round((blurryPrimary / totalPrimary) * 100);
     const unseenPercentage = 100 - (seenPercentage + blurryPercentage);
 
-    // Fixation alert if user responded "seen" (Nítido) in blind spot trap >= 2 times
     const fixationAlert = blindSpotLosses >= 2;
 
     const testData = {
@@ -152,6 +204,10 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
       seenPercentage,
       blurryPercentage,
       unseenPercentage,
+      vfiScore,
+      z1Preserved,
+      z2Preserved,
+      z3Preserved,
       refinementPasses: refinementPass,
       blindSpotTrapsTotal,
       blindSpotLosses,
@@ -252,7 +308,6 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
       if (currentCell?.isBlindSpotTrap) {
         setBlindSpotTrapsTotal(prev => prev + 1);
         if (statusType === 'seen') {
-          // False positive: user saw the stimulus inside Mariotte's blind spot -> fixation loss!
           setBlindSpotLosses(prev => prev + 1);
         }
       }
@@ -329,13 +384,20 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleResponse, onCancel]);
 
-  // Progress calculations
+  // Progress & Zone calculations
   const totalSteps = phase === 'stage1' ? primaryGrid.length : refinementQueue.length;
   const currentStep = phase === 'stage1' ? currentPrimaryIndex + 1 : currentRefinementIndex + 1;
   const progressPercent = Math.min(100, Math.round((currentStep / Math.max(1, totalSteps)) * 100));
 
   const activePrimaryCell = phase === 'stage1' ? primaryGrid[currentPrimaryIndex] : null;
   const activeRefinementCell = (phase === 'stage2' || phase === 'stageN') ? refinementQueue[currentRefinementIndex] : null;
+
+  // Active Zone Info
+  const activeZoneInfo = activePrimaryCell 
+    ? getCellZoneInfo(activePrimaryCell.row, activePrimaryCell.col, gridSize)
+    : activeRefinementCell
+    ? getCellZoneInfo(activeRefinementCell.parentRow, activeRefinementCell.parentCol, gridSize)
+    : null;
 
   const currentScalePct = phase === 'stage1' ? 100 : Math.round(100 * Math.pow(0.5, refinementPass));
 
@@ -387,7 +449,7 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
 
       {/* TOP CONTROL & PROGRESS BAR */}
       <div className="bg-slate-900/90 border-b border-slate-800 backdrop-blur-md px-4 py-3 z-30 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs">
             <Eye className="w-4 h-4 text-blue-400" />
             <span className="text-slate-400">Olho:</span>
@@ -398,15 +460,23 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
             <span className="text-slate-400">Etapa:</span>
             <strong className="text-blue-400">
               {phase === 'stage1' 
-                ? 'Fase 1 - Varredura Primária (100%)' 
-                : `Fase ${1 + refinementPass} - Ajuste Fino (${currentScalePct}% do tamanho)`}
+                ? 'Fase 1 - Varredura Primária' 
+                : `Fase ${1 + refinementPass} - Ajuste Fino (${currentScalePct}%)`}
             </strong>
           </div>
+
+          {/* DYNAMIC ACTIVE ZONE BADGE */}
+          {activeZoneInfo && (
+            <div className="flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-xs px-3 py-1 rounded-lg font-semibold animate-fadeIn">
+              <Compass className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{activeZoneInfo.shortName}</span>
+            </div>
+          )}
 
           {/* Calibrated 12x12 cm indicator badge */}
           {calibration && (
             <div className="hidden lg:flex items-center gap-1.5 bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs px-2.5 py-1 rounded-lg font-mono">
-              <span>Grade $12 \times 12\text{ cm}$</span>
+              <span>12 x 12 cm</span>
             </div>
           )}
         </div>
@@ -593,23 +663,31 @@ export default function VisionTestCanvas({ patient, showFocusGuide = true, onCan
       <div className="bg-slate-900 border-t border-slate-800 p-4 z-30">
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           
-          {/* Key Hints */}
-          <div className="text-xs text-slate-400 flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-1.5">
-              <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">M</kbd>
-              <kbd className="bg-slate-800 text-emerald-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">←</kbd>
-              <span>= Visto / Nítido (Clareza)</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">K</kbd>
-              <kbd className="bg-slate-800 text-amber-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">↓</kbd>
-              <span>= Embaçado / Distorcido (Turvo)</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">O</kbd>
-              <kbd className="bg-slate-800 text-rose-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">→</kbd>
-              <span>= Não Visto (Invisível)</span>
-            </span>
+          {/* Key Hints & Active Zone Expectation */}
+          <div className="space-y-1">
+            <div className="text-xs text-slate-400 flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-1.5">
+                <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">M</kbd>
+                <kbd className="bg-slate-800 text-emerald-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">←</kbd>
+                <span>= Nítido (Clareza)</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">K</kbd>
+                <kbd className="bg-slate-800 text-amber-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">↓</kbd>
+                <span>= Embaçado (Turvo)</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <kbd className="bg-slate-800 text-white font-mono px-2 py-0.5 rounded border border-slate-700 font-bold">O</kbd>
+                <kbd className="bg-slate-800 text-rose-400 font-mono px-1.5 py-0.5 rounded border border-slate-700">→</kbd>
+                <span>= Não Visto (Invisível)</span>
+              </span>
+            </div>
+
+            {activeZoneInfo && (
+              <div className="text-[11px] text-slate-500 font-medium">
+                💡 <strong className="text-slate-300">{activeZoneInfo.shortName}:</strong> {activeZoneInfo.tooltip}
+              </div>
+            )}
           </div>
 
           {/* Interactive Screen Buttons */}

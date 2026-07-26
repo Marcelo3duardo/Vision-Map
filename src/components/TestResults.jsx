@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Save, RotateCcw, CheckCircle2, AlertTriangle, Eye, Calendar, User, Download, History, Sparkles, Image as ImageIcon, Trash2, Check, X, ShieldAlert } from 'lucide-react';
+import { Save, RotateCcw, CheckCircle2, AlertTriangle, Eye, Calendar, User, Download, History, Sparkles, Image as ImageIcon, Trash2, Check, X, ShieldAlert, Activity, Award, Compass } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { deleteTestResult } from '../utils/storage';
 
@@ -16,6 +16,10 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
     seenPercentage = 0,
     blurryPercentage = 0,
     unseenPercentage = 0,
+    vfiScore = 95,
+    z1Preserved = 100,
+    z2Preserved = 95,
+    z3Preserved = 90,
     seenCells = 0,
     blurryCells = 0,
     unseenCells = 0,
@@ -59,15 +63,15 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
     }
   };
 
-  // Determine clinical classification based on vision status
-  const getFieldStatus = (seenPct, blurryPct) => {
-    if (seenPct >= 90) return { label: 'Campo Visual Conservado Normal', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' };
-    if (seenPct + blurryPct >= 75) return { label: 'Áreas de Visão Embaçada / Escotoma Relativo', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30' };
-    if (seenPct >= 50) return { label: 'Escotoma Parcial Detectado', color: 'text-orange-400', bg: 'bg-orange-500/10 border-orange-500/30' };
+  // Determine clinical classification based on VFI weighted score
+  const getVfiStatus = (vfi) => {
+    if (vfi >= 90) return { label: 'Campo Visual Fisiológico Conservado Normal', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' };
+    if (vfi >= 75) return { label: 'Desfoque Periférico Fisiológico / Ligeira Redução', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30' };
+    if (vfi >= 50) return { label: 'Escotoma Parcial Detectado', color: 'text-orange-400', bg: 'bg-orange-500/10 border-orange-500/30' };
     return { label: 'Perda Significativa de Campo Visual', color: 'text-rose-400', bg: 'bg-rose-500/10 border-rose-500/30' };
   };
 
-  const statusInfo = getFieldStatus(seenPercentage, blurryPercentage);
+  const vfiStatus = getVfiStatus(vfiScore);
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8 space-y-8 animate-fadeIn">
@@ -79,8 +83,8 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <span className="bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold px-3 py-1 rounded-full">
-                Laudo Final de Campimetria Fisiológica
+              <span className="bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5" /> Laudo de Campimetria Fisiológica VFI
               </span>
               <span className="text-slate-500">•</span>
               <span className="text-xs text-slate-400 flex items-center gap-1">
@@ -107,7 +111,7 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
               {calibration && (
                 <>
                   <span className="text-slate-600">|</span>
-                  <span className="text-xs text-blue-300 font-mono">Calibrado $12 \times 12\text{ cm}$</span>
+                  <span className="text-xs text-blue-300 font-mono">Calibrado 12 x 12 cm</span>
                 </>
               )}
             </div>
@@ -155,7 +159,7 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
               Atenção: Possível Movimentação do Olhar Identificada durante o Teste
             </div>
             <p className="leading-relaxed">
-              O sistema projetou estímulos de controle na região do seu <strong>Ponto Cego Fisiológico (Mancha de Mariotte)</strong>. Você respondeu "Viso / NÍTIDO" em {blindSpotLosses} ocasião(ões) no ponto cego ({blindSpotLosses}/{blindSpotTrapsTotal} armadilhas). Isso indica que seus olhos se moveram do ponto de fixação central durante o exame.
+              O sistema projetou estímulos de controle na região do seu <strong>Ponto Cego Fisiológico (Mancha de Mariotte)</strong>. Você respondeu "Nítido (Verde)" em {blindSpotLosses} ocasião(ões) no ponto cego ({blindSpotLosses}/{blindSpotTrapsTotal} armadilhas). Isso indica que seus olhos se moveram do ponto de fixação central durante o exame.
             </p>
           </div>
         ) : (
@@ -167,34 +171,54 @@ export default function TestResults({ testData, onRestart, onViewHistory, onDele
           </div>
         )}
 
-        {/* METRICS OVERVIEW GRID: 3 STATES (VERDE, AMARELO, VERMELHO) */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {/* Metric 1: Viso (Verde) */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-            <div className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Viso (Nítido)</div>
-            <div className="text-3xl font-extrabold text-emerald-400">{seenPercentage}%</div>
-            <div className="text-xs text-slate-400">{seenCells} de {totalCells} quadrantes</div>
+        {/* CLINICAL VFI SCORE & PHYSIOLOGICAL ZONE BREAKDOWN */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {/* Main VFI Score Card */}
+          <div className="bg-slate-900 border border-blue-500/40 rounded-2xl p-5 space-y-2 md:col-span-1 shadow-lg relative overflow-hidden">
+            <div className="text-xs text-blue-400 font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+              <Activity className="w-4 h-4" /> VFI Fisiológico
+            </div>
+            <div className="text-4xl font-black text-white">{vfiScore}%</div>
+            <div className={`text-xs font-bold pt-1 ${vfiStatus.color}`}>{vfiStatus.label}</div>
+            <p className="text-[10px] text-slate-400 leading-tight pt-1">
+              Índice de Campo Visual ponderado pela densidade foveal vs periférica.
+            </p>
           </div>
 
-          {/* Metric 2: Embaçado (Amarelo) */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-            <div className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Embaçado</div>
-            <div className="text-3xl font-extrabold text-amber-400">{blurryPercentage}%</div>
-            <div className="text-xs text-slate-400">{blurryCells} quadrantes detectados</div>
+          {/* Zone 1: Foveal */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs text-slate-400 font-semibold uppercase">
+              <span>Zona 1 (Foveal 0°-3°)</span>
+              <span className="text-emerald-400 font-bold">{z1Preserved}%</span>
+            </div>
+            <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+              <div className="bg-emerald-500 h-full" style={{ width: `${z1Preserved}%` }} />
+            </div>
+            <p className="text-[10px] text-slate-400">Nitidez central de detalhes e leitura</p>
           </div>
 
-          {/* Metric 3: Não Visto (Vermelho) */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-            <div className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Não Visto</div>
-            <div className="text-3xl font-extrabold text-rose-400">{unseenPercentage}%</div>
-            <div className="text-xs text-slate-400">{unseenCells} quadrantes cegos</div>
+          {/* Zone 2: Parafoveal */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs text-slate-400 font-semibold uppercase">
+              <span>Zona 2 (Parafoveal 3°-6°)</span>
+              <span className="text-amber-400 font-bold">{z2Preserved}%</span>
+            </div>
+            <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+              <div className="bg-amber-400 h-full" style={{ width: `${z2Preserved}%` }} />
+            </div>
+            <p className="text-[10px] text-slate-400">Visão de transição intermediária</p>
           </div>
 
-          {/* Metric 4: Clinical Status Summary */}
-          <div className={`border rounded-2xl p-5 space-y-1 ${statusInfo.bg}`}>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-300">Classificação</div>
-            <div className={`text-sm font-bold ${statusInfo.color}`}>{statusInfo.label}</div>
-            <div className="text-[11px] text-slate-400 pt-1">Densidade de nitidez visual</div>
+          {/* Zone 3: Peripheral */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs text-slate-400 font-semibold uppercase">
+              <span>Zona 3 (Periférica 6°-12°+)</span>
+              <span className="text-indigo-400 font-bold">{z3Preserved}%</span>
+            </div>
+            <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+              <div className="bg-indigo-500 h-full" style={{ width: `${z3Preserved}%` }} />
+            </div>
+            <p className="text-[10px] text-slate-400">Detecção periférica (Desfoque é normal)</p>
           </div>
         </div>
 

@@ -26,7 +26,7 @@ export default function ScreenCalibration({ onSaveCalibration, initialPpm = 3.78
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold mb-2">
             <Ruler className="w-3.5 h-3.5" />
-            <span>Calibração de Escala Fisiológica ($12 \times 12\text{ cm}$)</span>
+            <span>Calibração de Escala Fisiológica (12 x 12 cm)</span>
           </div>
           <h3 className="text-xl font-bold text-white">Calibrar Tamanho Real da Tela</h3>
           <p className="text-xs text-slate-400 mt-1">
@@ -169,7 +169,7 @@ export default function ScreenCalibration({ onSaveCalibration, initialPpm = 3.78
         className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 text-sm transition-all"
       >
         <CheckCircle2 className="w-4 h-4" />
-        <span>Confirmar Calibração de Tela ($12 \times 12\text{ cm}$)</span>
+        <span>Confirmar Calibração de Tela (12 x 12 cm)</span>
       </button>
     </div>
   );
